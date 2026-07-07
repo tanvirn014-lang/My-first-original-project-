@@ -1,0 +1,239 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============ AUTH & USERS ============
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  name          String
+  phone         String?
+  role          String    // PATIENT | DOCTOR | DONOR | CAREGIVER | ADMIN | PHARMACY
+  verified      Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+
+  patient       Patient?
+  doctor        Doctor?
+  donor         Donor?
+  caregiverFor  CaregiverPermission[] @relation("Caregiver")
+  managedBy     CaregiverPermission[] @relation("Patient")
+  auditLogs     AuditLog[]
+}
+
+// ============ PATIENT ============
+model Patient {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bloodGroup      String?
+  age             Int?
+  sex             String?
+  weight          Float?
+  height          Float?
+  chronicDiseases String?  // JSON array
+  allergies       String?  // JSON array
+  emergencyCode   String   @unique @default(cuid()) // for QR URL
+  emergencyContact String?
+  emergencyName    String?
+
+  currentMedicines  CurrentMedicine[]
+  prescriptions     Prescription[]
+  labReports        LabReport[]
+  triageResults     TriageResult[]
+  appointments      Appointment[]
+  familyMembers     FamilyMember[]
+  medicineSchedules MedicineSchedule[]
+  bloodRequests     BloodRequest[]
+}
+
+model CurrentMedicine {
+  id        String   @id @default(cuid())
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  name      String
+  dosage    String
+  frequency String
+  startDate DateTime @default(now())
+}
+
+model FamilyMember {
+  id        String   @id @default(cuid())
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  relation  String   // father, mother, grandfather...
+  name      String
+  diseases  String   // JSON array
+}
+
+model CaregiverPermission {
+  id          String   @id @default(cuid())
+  caregiverId String
+  patientId   String
+  caregiver   User     @relation("Caregiver", fields: [caregiverId], references: [id], onDelete: Cascade)
+  patient     User     @relation("Patient", fields: [patientId], references: [id], onDelete: Cascade)
+  approved    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@unique([caregiverId, patientId])
+}
+
+// ============ DOCTOR ============
+model Doctor {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialty   String
+  bmdc        String?  // Bangladesh Medical & Dental Council license
+  fee         Float?
+  location    String?
+  bio         String?
+
+  prescriptions Prescription[]
+  appointments  Appointment[]
+}
+
+model Prescription {
+  id            String   @id @default(cuid())
+  patientId     String
+  doctorId      String
+  patient       Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor        Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  diagnosis     String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  items         String   // JSON: [{medicine, dosage, duration, instructions}]
+}
+
+model Appointment {
+  id          String   @id @default(cuid())
+  patientId   String
+  doctorId    String
+  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctor      Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  serial      Int
+  scheduledAt DateTime
+  status      String   @default("WAITING") // WAITING | DONE | CANCELLED | EMERGENCY
+  urgency     String?  // RED | ORANGE | YELLOW | GREEN
+  createdAt   DateTime @default(now())
+}
+
+// ============ LAB & TRIAGE ============
+model LabReport {
+  id          String   @id @default(cuid())
+  patientId   String
+  patient     Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  reportName  String
+  values      String   // JSON: [{name, value, unit, reference}]
+  urgency     String   // RED | ORANGE | YELLOW | GREEN
+  reason      String   // AI explanation
+  rawText     String?  // OCR or pasted text
+  createdAt   DateTime @default(now())
+}
+
+model TriageResult {
+  id           String   @id @default(cuid())
+  patientId    String
+  patient      Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  inputText    String
+  inputLang    String   @default("bn")
+  symptoms     String   // JSON array
+  urgency      String   // RED | ORANGE | YELLOW | GREEN
+  carePathway  String
+  doctorCategory String?
+  createdAt    DateTime @default(now())
+}
+
+// ============ MEDICINES ============
+model MedicineGeneric {
+  id           String   @id @default(cuid())
+  genericName  String
+  strength     String
+  dosageForm   String   // tablet, capsule, syrup...
+  route        String   // oral, IV, IM...
+
+  brands       MedicineBrand[]
+  @@unique([genericName, strength, dosageForm, route])
+}
+
+model MedicineBrand {
+  id           String   @id @default(cuid())
+  genericId    String
+  generic      MedicineGeneric @relation(fields: [genericId], references: [id], onDelete: Cascade)
+  brandName    String
+  manufacturer String
+  price        Float
+}
+
+model MedicineSchedule {
+  id         String   @id @default(cuid())
+  patientId  String
+  patient    Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  medicine   String
+  dosage     String
+  times      String   // JSON array of HH:mm
+  startDate  DateTime
+  endDate    DateTime
+  doseLogs   DoseLog[]
+}
+
+model DoseLog {
+  id          String   @id @default(cuid())
+  scheduleId  String
+  schedule    MedicineSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  scheduledAt DateTime
+  status      String   // TAKEN | SKIPPED | MISSED
+  loggedAt    DateTime @default(now())
+}
+
+// ============ BLOOD DONOR ============
+model Donor {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bloodGroup      String
+  location        String
+  available       Boolean  @default(true)
+  lastDonation    DateTime?
+  notifications   DonorNotification[]
+}
+
+model BloodRequest {
+  id         String   @id @default(cuid())
+  patientId  String
+  patient    Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  bloodGroup String
+  location   String
+  hospital   String?
+  units      Int      @default(1)
+  urgency    String   // EMERGENCY | URGENT | ROUTINE
+  status     String   @default("OPEN") // OPEN | MATCHED | CLOSED
+  note       String?
+  createdAt  DateTime @default(now())
+  notifications DonorNotification[]
+}
+
+model DonorNotification {
+  id        String   @id @default(cuid())
+  donorId   String
+  requestId String
+  donor     Donor    @relation(fields: [donorId], references: [id], onDelete: Cascade)
+  request   BloodRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  response  String   @default("PENDING") // PENDING | ACCEPTED | DECLINED
+  createdAt DateTime @default(now())
+}
+
+// ============ ADMIN / AUDIT ============
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  detail    String?
+  createdAt DateTime @default(now())
+}

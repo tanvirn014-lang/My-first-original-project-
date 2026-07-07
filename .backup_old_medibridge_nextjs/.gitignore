@@ -1,0 +1,11 @@
+node_modules
+.next
+.env
+.env.local
+*.db
+*.db-journal
+prisma/dev.db
+prisma/migrations
+public/models
+public/ort
+.DS_Store
